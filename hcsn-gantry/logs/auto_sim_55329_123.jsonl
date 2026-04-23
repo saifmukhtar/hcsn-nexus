@@ -1,0 +1,5 @@
+{"acc_pct":14.299999999999999,"chain_length":27,"coordination":7.393103448275862,"knots":1,"max_coh":2.2613636363636362,"omega":0.7527509858600058,"pid":55329,"step_ms":565,"time":1000,"total_knots":2,"vertices":145}
+{"acc_pct":21.75,"chain_length":36,"coordination":7.196796338672769,"knots":3,"max_coh":2.0434782608695654,"omega":0.7319963231946939,"pid":55329,"step_ms":2752,"time":2000,"total_knots":4,"vertices":437}
+{"acc_pct":23.7,"chain_length":39,"coordination":5.987270155586987,"knots":5,"max_coh":10.0,"omega":0.7199441131683272,"pid":55329,"step_ms":5075,"time":3000,"total_knots":10,"vertices":707}
+{"acc_pct":24.725,"chain_length":45,"coordination":5.078491335372069,"knots":23,"max_coh":10.0,"omega":0.7066738897385765,"pid":55329,"step_ms":6450,"time":4000,"total_knots":26,"vertices":981}
+{"acc_pct":24.46,"chain_length":47,"coordination":5.154163231657049,"knots":17,"max_coh":10.0,"omega":0.7109385032011926,"pid":55329,"step_ms":5346,"time":5000,"total_knots":19,"vertices":1213}

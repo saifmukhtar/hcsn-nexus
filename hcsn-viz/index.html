@@ -1,0 +1,1173 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>HCSN Live Visualizer</title>
+<style>
+  *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+  :root {
+    --bg:        #000000;
+    --amber:     #FF9500;
+    --amber-dim: rgba(255,149,0,0.15);
+    --magenta:   #FF00AA;
+    --cyan:      #00d4ff;
+    --cyan-dim:  rgba(0,212,255,0.12);
+    --yellow:    #FFE600;
+    --green:     #00ffb2;
+    --warn:      #ffcc00;
+    --text:      #8ab8cc;
+    --text-hi:   #d0eeff;
+    --border:    rgba(0,180,255,0.12);
+    --panel-bg:  rgba(0,2,8,0.92);
+    --font:      'JetBrains Mono', 'Fira Code', 'Courier New', monospace;
+  }
+
+  html, body {
+    width: 100%; height: 100%;
+    overflow: hidden;
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font);
+  }
+
+  #cvs { display: block; position: fixed; inset: 0; }
+
+  .panel {
+    position: fixed;
+    background: var(--panel-bg);
+    border: 1px solid var(--border);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+    padding: 14px 16px;
+    pointer-events: all;
+  }
+
+  .panel-label {
+    font-size: 9px;
+    letter-spacing: .18em;
+    color: rgba(0,180,255,.35);
+    text-transform: uppercase;
+    margin-bottom: 5px;
+  }
+
+  .divider { height: 1px; background: var(--border); margin: 10px 0; }
+
+  .mrow {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    margin: 5px 0;
+    gap: 12px;
+  }
+  .mkey { font-size: 10px; color: rgba(138,184,204,.45); white-space: nowrap; }
+  .mval { font-size: 12px; font-weight: 700; color: var(--text-hi); }
+  .mval.live    { color: var(--cyan); }
+  .mval.amber   { color: var(--amber); }
+  .mval.magenta { color: var(--magenta); }
+
+  #p-info { top: 18px; left: 18px; min-width: 228px; }
+  #p-info .brand {
+    font-size: 24px; font-weight: 900;
+    letter-spacing: .1em; color: var(--amber); line-height: 1;
+    text-shadow: 0 0 20px rgba(255,149,0,0.5);
+  }
+  #p-info .brand-sub {
+    font-size: 9px; color: rgba(255,149,0,.3);
+    letter-spacing: .14em; margin-top: 3px;
+  }
+
+  .status-row { display: flex; align-items: center; gap: 7px; }
+  #dot {
+    width: 7px; height: 7px; border-radius: 50%;
+    background: #ff3a3a; transition: background .3s; flex-shrink: 0;
+  }
+  #dot.live {
+    background: var(--green);
+    box-shadow: 0 0 8px var(--green);
+    animation: blink 2.4s ease-in-out infinite;
+  }
+  @keyframes blink { 0%,100%{opacity:1} 50%{opacity:.4} }
+
+  #p-chart { top: 18px; right: 18px; width: 260px; }
+  .chart-canvas { width: 100%; display: block; margin-top: 6px; image-rendering: pixelated; }
+
+  #p-chart-left { bottom: 60px; left: 18px; min-width: 200px; }
+  .lrow { display: flex; align-items: center; gap: 9px; margin: 5px 0; font-size: 10px; color: var(--text); }
+  .ldot { width: 9px; height: 9px; border-radius: 50%; flex-shrink: 0; }
+  .lline { width: 22px; height: 3px; flex-shrink: 0; border-radius: 2px; }
+
+  #p-ctrl {
+    bottom: 18px; left: 50%; transform: translateX(-50%);
+    display: flex; align-items: center; gap: 8px;
+    padding: 9px 16px; white-space: nowrap;
+  }
+
+  .btn {
+    background: rgba(0,0,0,0.4);
+    border: 1px solid var(--border);
+    color: var(--text);
+    font-family: var(--font);
+    font-size: 10px; letter-spacing: .12em;
+    padding: 6px 13px; cursor: pointer;
+    text-transform: uppercase; transition: all .15s;
+    outline: none; -webkit-appearance: none;
+  }
+  .btn:hover { background: var(--amber-dim); border-color: rgba(255,149,0,.5); color: var(--amber); }
+  .btn.on    { background: rgba(255,149,0,.1); border-color: var(--amber); color: var(--amber); }
+
+  .sep { width: 1px; height: 20px; background: var(--border); }
+  .slabel { font-size: 10px; color: rgba(138,184,204,.45); letter-spacing: .1em; text-transform: uppercase; }
+  input[type=range] { width: 80px; accent-color: var(--amber); cursor: pointer; }
+
+  #overlay {
+    position: fixed; inset: 0; background: rgba(0,0,0,.97);
+    display: flex; flex-direction: column;
+    align-items: center; justify-content: center;
+    z-index: 200; transition: opacity .6s;
+  }
+  #overlay.gone { opacity: 0; pointer-events: none; }
+  .ov-title {
+    font-size: 44px; font-weight: 900; color: var(--amber);
+    letter-spacing: .12em; margin-bottom: 6px;
+    text-shadow: 0 0 40px rgba(255,149,0,0.6);
+  }
+  .ov-sub { font-size: 11px; color: rgba(255,149,0,.25); letter-spacing: .2em; margin-bottom: 52px; }
+  .ring {
+    width: 44px; height: 44px;
+    border: 2px solid rgba(255,149,0,.12);
+    border-top-color: var(--amber); border-radius: 50%;
+    animation: spin 1s linear infinite; margin-bottom: 16px;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .ov-status { font-size: 11px; color: rgba(138,184,204,.35); letter-spacing: .14em; }
+</style>
+</head>
+<body>
+
+<canvas id="cvs"></canvas>
+
+<div id="overlay">
+  <div class="ov-title">HCSN</div>
+  <div class="ov-sub">HIERARCHICAL CLOSURE STRUCTURE NETWORK</div>
+  <div class="ring"></div>
+  <div class="ov-status" id="ov-txt">CONNECTING TO SIMULATION ENGINE...</div>
+</div>
+
+<div class="panel" id="p-info">
+  <div class="brand">HCSN</div>
+  <div class="brand-sub">LIVE SIMULATION VIEWER</div>
+  <div class="divider"></div>
+  <div class="mrow"><span class="mkey">STATUS</span>
+    <span class="status-row"><span id="dot"></span><span class="mval" id="m-status">OFFLINE</span></span>
+  </div>
+  <div class="mrow"><span class="mkey">PHASE</span>          <span class="mval" id="m-phase" style="font-size:9px;color:#ffcc00">—</span></div>
+  <div class="mrow"><span class="mkey">STEP (t)</span>        <span class="mval live"    id="m-t">—</span></div>
+  <div class="mrow"><span class="mkey">VERTICES</span>         <span class="mval"         id="m-v">—</span></div>
+  <div class="mrow"><span class="mkey">HYPEREDGES</span>       <span class="mval"         id="m-e">—</span></div>
+  <div class="mrow"><span class="mkey">Ω hier.closure</span> <span class="mval live"    id="m-om">—</span></div>
+  <div class="mrow"><span class="mkey">ACTIVE KNOTS</span>  <span class="mval amber"   id="m-xi">—</span></div>
+  <div class="mrow"><span class="mkey">TOTAL MASS</span>    <span class="mval magenta" id="m-cl">—</span></div>
+</div>
+
+<div class="panel" id="p-chart">
+  <div class="panel-label">Max Coherence</div>
+  <canvas class="chart-canvas" id="ch-omega" height="70"></canvas>
+  <div class="divider"></div>
+  <div class="panel-label">Active Knots Count</div>
+  <canvas class="chart-canvas" id="ch-xi" height="50"></canvas>
+</div>
+
+<div class="panel" id="p-chart-left">
+  <div class="panel-label">Total Mass Tracking</div>
+  <canvas class="chart-canvas" id="ch-mass" height="70"></canvas>
+</div>
+
+<div class="panel" id="p-ctrl">
+  <button class="btn on" id="btn-play">⏸ PAUSE</button>
+  <div class="sep"></div>
+  <button class="btn" id="btn-edges">EDGES ON</button>
+  <button class="btn" id="btn-force">FORCE ON</button>
+  <div class="sep"></div>
+  <span class="slabel">BLOOM</span>
+  <input type="range" id="sld-bloom" min="0" max="100" value="30" title="GPU bloom intensity on bright knots">
+  <div class="sep"></div>
+  <span class="slabel">EDGE OPACITY</span>
+  <input type="range" id="sld-edge-opacity" min="0" max="100" value="40" title="Hyperedge line transparency">
+  <div class="sep"></div>
+  <span class="slabel">KNOT SIZE</span>
+  <input type="range" id="sld-knot-size" min="20" max="200" value="100" title="Scale all knot envelopes">
+  <div class="sep"></div>
+  <button class="btn" id="btn-reset">↺ RESET VIEW</button>
+  <div class="sep"></div>
+  <button class="btn" id="btn-save">📷 SAVE SNAPSHOT</button>
+</div>
+
+<div id="particle-tooltip" style="display:none; position:absolute; pointer-events:none; background:rgba(10,15,25,0.9); border:1px solid #334455; padding:8px 12px; color:#fff; font-family:'Courier New', monospace; font-size:12px; z-index:1000;"></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<!-- Post-processing pipeline (GPU Bloom / HDR) -->
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/EffectComposer.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/RenderPass.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/ShaderPass.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/UnrealBloomPass.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/shaders/LuminosityHighPassShader.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/shaders/CopyShader.js"></script>
+<script>
+"use strict";
+// ═══════════════════════════════════════════════════════════
+//  HCSN Live Visualizer  —  Three.js r128  —  RTX Edition
+//  Tubes via InstancedMesh — zero GC per frame
+// ═══════════════════════════════════════════════════════════
+
+const WS_URL        = "ws://" + (window.location.host || "localhost:8765");
+const RECONNECT_MS  = 2500;
+const MAX_OMEGA_HIS = 250;
+const MAX_XI_HIS    = 250;
+
+// ── Renderer ──────────────────────────────────────────────
+const canvas = document.getElementById("cvs");
+const renderer = new THREE.WebGLRenderer({
+  canvas,
+  antialias: true,
+  preserveDrawingBuffer: true,
+  powerPreference: "high-performance",
+});
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.1;
+renderer.outputEncoding = THREE.sRGBEncoding;
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x000005);
+scene.fog = new THREE.FogExp2(0x000005, 0.00018);
+
+// ── Procedural Nebula Backdrop (GPU Shader driven by engine mass) ──
+const NEBULA_VERT = `
+  varying vec2 vUv;
+  void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }
+`;
+const NEBULA_FRAG = `
+  uniform float time;
+  uniform float massNorm;
+  varying vec2 vUv;
+  
+  vec3 hash3(vec2 p) {
+    vec3 q = vec3(dot(p,vec2(127.1,311.7)), dot(p,vec2(267.5,183.3)), dot(p,vec2(419.2,371.9)));
+    return fract(sin(q)*43758.5453);
+  }
+  
+  float noise(vec2 p) {
+    vec2 i = floor(p), f = fract(p);
+    vec2 u = f*f*(3.0-2.0*f);
+    return mix(mix(dot(hash3(i).xy,f-vec2(0,0)), dot(hash3(i+vec2(1,0)).xy,f-vec2(1,0)),u.x),
+               mix(dot(hash3(i+vec2(0,1)).xy,f-vec2(0,1)), dot(hash3(i+vec2(1,1)).xy,f-vec2(1,1)),u.x), u.y);
+  }
+  
+  float fbm(vec2 p) {
+    float v = 0.0, a = 0.5;
+    for (int i=0; i<5; i++) { v += a*noise(p); p = p*2.1+vec2(1.7,9.2); a *= 0.5; }
+    return v;
+  }
+  
+  void main() {
+    vec2 p = (vUv - 0.5) * 3.0;
+    float t = time * 0.04;
+    float n = fbm(p + vec2(t, t*0.7));
+    float n2 = fbm(p * 1.5 - vec2(t*0.5, t));
+    float density = smoothstep(0.3, 0.75, n * n2 * 2.5);
+    
+    // Hue shifts from deep blue/purple toward warm amber as mass grows
+    vec3 cold = vec3(0.04, 0.02, 0.18);
+    vec3 warm = vec3(0.22, 0.08, 0.04);
+    vec3 nebColor = mix(cold, warm, massNorm);
+    nebColor += vec3(0.0, 0.05, 0.15) * n;
+    
+    float alpha = density * 0.18;
+    gl_FragColor = vec4(nebColor, alpha);
+  }
+`;
+
+const nebulaUniforms = { time: { value: 0 }, massNorm: { value: 0.0 } };
+const nebulaMesh = new THREE.Mesh(
+  new THREE.PlaneGeometry(2, 2),
+  new THREE.ShaderMaterial({ uniforms: nebulaUniforms, vertexShader: NEBULA_VERT, fragmentShader: NEBULA_FRAG, transparent: true, depthWrite: false, depthTest: false })
+);
+nebulaMesh.frustumCulled = false;
+const nebulaScene = new THREE.Scene();
+nebulaMesh.renderOrder = -1;
+nebulaScene.add(nebulaMesh);
+const nebulaCamera = new THREE.OrthographicCamera(-1,1,1,-1,0,1);
+
+const cam = new THREE.PerspectiveCamera(55, window.innerWidth / window.innerHeight, 0.1, 15000);
+cam.position.set(0, 20, 180);
+cam.lookAt(0, 0, 0);
+
+// ── GPU Bloom Post-Processing (RTX 2050 Accelerated) ─────────
+const bloomPass = new THREE.UnrealBloomPass(
+  new THREE.Vector2(window.innerWidth, window.innerHeight),
+  0.30,   // strength  — subtle cinematic glow
+  0.40,   // radius    — tight corona
+  0.55    // threshold — only the very brightest knots get a halo
+);
+const renderPass = new THREE.RenderPass(scene, cam);
+const composer = new THREE.EffectComposer(renderer);
+composer.addPass(renderPass);
+composer.addPass(bloomPass);
+
+// ── Ambient Lighting & Environment ──────────────────────────
+scene.add(new THREE.AmbientLight(0x223344, 6));
+
+const ptLight = new THREE.PointLight(0xFF9500, 2.2, 700);
+ptLight.position.set(0, 60, 80);
+scene.add(ptLight);
+
+const rimLight = new THREE.PointLight(0xFF00AA, 1.4, 400);
+rimLight.position.set(-80, -40, -60);
+scene.add(rimLight);
+
+const fillLight = new THREE.PointLight(0x0055cc, 0.7, 500);
+fillLight.position.set(100, 80, 0);
+scene.add(fillLight);
+
+// ── Artificial Cosmic Starfield ───────────────────────────
+const starGeo = new THREE.BufferGeometry();
+const starPts = new Float32Array(6000 * 3);
+const starCols = new Float32Array(6000 * 3);
+for (let i = 0; i < 6000; i++) {
+  starPts[i*3]   = (Math.random() - 0.5) * 2800;
+  starPts[i*3+1] = (Math.random() - 0.5) * 2800;
+  starPts[i*3+2] = (Math.random() - 0.5) * 2800;
+  // Mix warm (orange) and cool (blue) stardust
+  if (Math.random() > 0.5) { starCols[i*3] = 0.5; starCols[i*3+1] = 0.7; starCols[i*3+2] = 1.0; } 
+  else { starCols[i*3] = 1.0; starCols[i*3+1] = 0.7; starCols[i*3+2] = 0.4; }
+}
+starGeo.setAttribute("position", new THREE.BufferAttribute(starPts, 3));
+starGeo.setAttribute("color", new THREE.BufferAttribute(starCols, 3));
+const starMat = new THREE.PointsMaterial({ size: 1.2, transparent: true, opacity: 0.6, vertexColors: true });
+const starField = new THREE.Points(starGeo, starMat);
+scene.add(starField);
+
+// ── Spark System (Quantum Interaction Bursts) ──────────────
+const MAX_SPARKS = 800;
+const sparkPositions = new Float32Array(MAX_SPARKS * 3);
+const sparkVelocities = [];
+const sparkLives = new Float32Array(MAX_SPARKS);
+const sparkGeo = new THREE.BufferGeometry();
+sparkGeo.setAttribute('position', new THREE.BufferAttribute(sparkPositions, 3).setUsage(THREE.DynamicDrawUsage));
+const sparkMat = new THREE.PointsMaterial({ size: 3.5, color: 0xFFE600, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false });
+const sparkSystem = new THREE.Points(sparkGeo, sparkMat);
+for (let i=0; i<MAX_SPARKS; i++) sparkVelocities.push([0,0,0]);
+scene.add(sparkSystem);
+
+let sparkHead = 0;
+function fireSparks(px, py, pz, tx, ty, tz, count) {
+  for (let i = 0; i < count; i++) {
+    const s = sparkHead % MAX_SPARKS; sparkHead++;
+    sparkPositions[s*3]   = px + (tx-px)*Math.random();
+    sparkPositions[s*3+1] = py + (ty-py)*Math.random();
+    sparkPositions[s*3+2] = pz + (tz-pz)*Math.random();
+    const spd = 0.8 + Math.random() * 1.2;
+    sparkVelocities[s] = [(Math.random()-.5)*spd, (Math.random()-.5)*spd, (Math.random()-.5)*spd];
+    sparkLives[s] = 1.0;
+  }
+}
+
+function tickSparks() {
+  for (let i = 0; i < MAX_SPARKS; i++) {
+    if (sparkLives[i] <= 0) continue;
+    sparkLives[i] -= 0.018;
+    sparkPositions[i*3]   += sparkVelocities[i][0];
+    sparkPositions[i*3+1] += sparkVelocities[i][1];
+    sparkPositions[i*3+2] += sparkVelocities[i][2];
+    sparkVelocities[i][0] *= 0.97; sparkVelocities[i][1] *= 0.97; sparkVelocities[i][2] *= 0.97;
+    if (sparkLives[i] <= 0) { sparkPositions[i*3]=0; sparkPositions[i*3+1]=0; sparkPositions[i*3+2]=0; }
+  }
+  sparkGeo.attributes.position.needsUpdate = true;
+}
+
+let lastSparkEdges = new Set();
+let sparkCooldown = 0;
+
+// \u2500\u2500 Interactive Raycaster \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
+const raycaster = new THREE.Raycaster();
+const mouse = new THREE.Vector2();
+let hoveredKnotId = null;
+let clickTargetKnotId = null;
+let orbitLookAt = new THREE.Vector3(0,0,0);
+const tooltip = document.getElementById("particle-tooltip");
+
+canvas.addEventListener("mousemove", (e) => {
+  const rect = canvas.getBoundingClientRect();
+  mouse.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+  mouse.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+  tooltip.style.left = (e.clientX + 15) + 'px';
+  tooltip.style.top = (e.clientY + 15) + 'px';
+});
+
+canvas.addEventListener("click", () => {
+    if (hoveredKnotId) {
+        clickTargetKnotId = hoveredKnotId;
+        orbit.targetR = 240; 
+    } else {
+        clickTargetKnotId = null;
+        orbit.targetR = 600; 
+        orbitLookAt.set(0,0,0); // Also reset focus to center
+    }
+});
+
+// ── Interactive Raycaster ─────────────────────────────────
+// ── Orbit controls ────────────────────────────────────────
+const orbit = { theta: 0, phi: 1.1, r: 600, targetR: 600 };
+let drag = false, lastMX = 0, lastMY = 0;
+canvas.addEventListener("mousedown", e => { drag = true; lastMX = e.clientX; lastMY = e.clientY; });
+window.addEventListener("mouseup",   ()  => { drag = false; });
+window.addEventListener("mousemove", e  => {
+  if (!drag) return;
+  orbit.theta -= (e.clientX - lastMX) * 0.004;
+  orbit.phi    = Math.max(.08, Math.min(Math.PI - .08, orbit.phi + (e.clientY - lastMY) * 0.004));
+  lastMX = e.clientX; lastMY = e.clientY;
+});
+canvas.addEventListener("wheel", e => {
+  // Uncapped zoom limits for the macro-universe view
+  orbit.targetR = Math.max(20, Math.min(3000, orbit.targetR + e.deltaY * 0.25));
+}, { passive: true });
+document.getElementById("btn-reset").addEventListener("click", () => {
+  orbit.theta = 0; orbit.phi = 1.1; orbit.targetR = 600;
+  clickTargetKnotId = null; orbitLookAt.set(0,0,0);
+});
+
+// ── Snapshot ──────────────────────────────────────────────
+document.getElementById("btn-save").addEventListener("click", () => {
+  renderer.render(scene, cam);
+  const out = document.createElement("canvas");
+  out.width  = canvas.width;
+  out.height = canvas.height;
+  const ctx  = out.getContext("2d");
+  ctx.drawImage(canvas, 0, 0);
+
+  const t     = document.getElementById("m-t").textContent;
+  const omega = document.getElementById("m-om").textContent;
+  const xi    = document.getElementById("m-xi").textContent;
+  const cls   = document.getElementById("m-cl").textContent;
+  const verts = document.getElementById("m-v").textContent;
+  const edges = document.getElementById("m-e").textContent;
+
+  ctx.fillStyle = "rgba(0,0,0,0.82)";
+  ctx.fillRect(16, 16, 260, 145);
+  ctx.strokeStyle = "rgba(255,149,0,0.3)";
+  ctx.lineWidth = 1;
+  ctx.strokeRect(16, 16, 260, 145);
+
+  ctx.font = "bold 18px monospace"; ctx.fillStyle = "#FF9500";
+  ctx.fillText("HCSN Theory", 28, 44);
+  ctx.font = "11px monospace"; ctx.fillStyle = "rgba(138,184,204,0.5)";
+  ctx.fillText("Live Simulation Snapshot", 28, 60);
+
+  [["Step (t)", t, "#00d4ff"], ["Max Coherence", omega, "#00d4ff"],
+   ["Active Knots", xi, "#FF9500"], ["Total Mass", cls, "#FF00AA"],
+   ["Vertices", verts, "#d0eeff"], ["Hyperedges", edges, "#d0eeff"]]
+  .forEach(([k, v, col], i) => {
+    const y = 84 + i*17;
+    ctx.font = "10px monospace"; ctx.fillStyle = "rgba(138,184,204,0.4)";
+    ctx.fillText(k, 28, y);
+    ctx.fillStyle = col; ctx.font = "bold 10px monospace";
+    ctx.fillText(v, 184, y);
+  });
+
+  const chEl = document.getElementById("ch-omega");
+  ctx.drawImage(chEl, out.width - chEl.width - 16, 16, chEl.width, chEl.height);
+  ctx.font = "9px monospace"; ctx.fillStyle = "rgba(255,149,0,0.2)";
+  ctx.fillText("hcsn.tech", out.width - 72, out.height - 12);
+
+  const link = document.createElement("a");
+  link.download = `hcsn_t${t}_omega${omega}.png`;
+  link.href = out.toDataURL("image/png");
+  link.click();
+});
+
+window.addEventListener("resize", () => {
+  cam.aspect = window.innerWidth / window.innerHeight;
+  cam.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  composer.setSize(window.innerWidth, window.innerHeight);
+  bloomPass.resolution.set(window.innerWidth, window.innerHeight);
+});
+
+// ── Node physics maps ─────────────────────────────────────
+const pos   = new Map();   // id → Float32Array(3)
+const vel   = new Map();   // id → Float32Array(3)
+const ndata = new Map();   // id → vertex data
+let orderedIds   = [];
+let maxDepthGlob = 1;
+
+// ── Artificial Celestial Layout ─────────────────────────────
+let   forceEnabled = true;
+
+function applyForces(edgeList, maxDepth) {
+  if (!forceEnabled || paused) return;
+  const ids = orderedIds;
+  const n   = ids.length;
+  if (n === 0) return;
+
+  // 1) MACRO PHYSICS: Knot Repulsion & Attraction
+  const knotIds = Array.from(knotCentroids.keys());
+  
+  // High performance caching outside the O(N^2) physics loop!
+  // Repulsion force constant — strong enough to overcome spring attraction
+  const repForceMultiplier = 20000.0;
+  
+  for (let step = 0; step < 2; step++) {
+      // Repulsion between knots to prevent clumping
+      for (let i = 0; i < knotIds.length; i++) {
+        const idA = knotIds[i];
+        let pA = knotCentroids.get(idA);
+        let vA = knotVels.get(idA);
+        
+        for (let j = i + 1; j < knotIds.length; j++) {
+           const idB = knotIds[j];
+           let pB = knotCentroids.get(idB);
+           let vB = knotVels.get(idB);
+           let dx = pB[0]-pA[0], dy = pB[1]-pA[1], dz = pB[2]-pA[2];
+           let distSq = dx*dx + dy*dy + dz*dz + 0.1;
+           if (distSq < 90000) { 
+               let dist = Math.sqrt(distSq);
+               // Strong Coulomb Repulsion controlled by cached slider
+               let f = repForceMultiplier / distSq;
+               let fx = (dx/dist)*f, fy = (dy/dist)*f, fz = (dz/dist)*f;
+               vA[0] -= fx; vA[1] -= fy; vA[2] -= fz;
+               vB[0] += fx; vB[1] += fy; vB[2] += fz;
+           }
+        }
+        
+        // Elastic boundary wall — only pushes back when very far out (> 700u)
+        // No central sink. Particles spread freely inside this sphere.
+        const dSq = pA[0]*pA[0] + pA[1]*pA[1] + pA[2]*pA[2];
+        if (dSq > 700 * 700) {
+          const dC = Math.sqrt(dSq);
+          const excess = (dC - 700) / dC;
+          vA[0] -= pA[0] * excess * 0.04;
+          vA[1] -= pA[1] * excess * 0.04;
+          vA[2] -= pA[2] * excess * 0.04;
+        }
+      }
+      
+      // Attraction via Hyperedges
+      for (const e of edgeList) {
+         let clusterCenters = [];
+         let participatingKnots = new Set();
+         for(const vid of e) {
+             const d = ndata.get(vid);
+             if(!d) continue;
+             const kId = d.cluster;
+             if (kId && knotCentroids.has(kId) && !participatingKnots.has(kId)) {
+                 participatingKnots.add(kId);
+                 clusterCenters.push(kId);
+             }
+         }
+         
+         // Only attract if multiple knots share the edge
+         if (clusterCenters.length > 1) {
+             let cx=0, cy=0, cz=0;
+             for(const kId of clusterCenters) {
+                 const p = knotCentroids.get(kId);
+                 cx += p[0]; cy += p[1]; cz += p[2];
+             }
+             cx /= clusterCenters.length; cy /= clusterCenters.length; cz /= clusterCenters.length;
+             
+             for(const kId of clusterCenters) {
+                 const p = knotCentroids.get(kId);
+                 let v = knotVels.get(kId);
+                 let dx = cx - p[0], dy = cy - p[1], dz = cz - p[2];
+                 let dist = Math.sqrt(dx*dx + dy*dy + dz*dz + 1);
+                 // Spring with rest length: only attract if farther than 120 units
+                 if (dist > 120) {
+                   let pull = (dist - 120) / dist * 0.002;
+                   v[0] += dx * pull; v[1] += dy * pull; v[2] += dz * pull;
+                 }
+             }
+         }
+      }
+      
+      // Integration of macro particles
+      for (const kId of knotIds) {
+          let p = knotCentroids.get(kId);
+          let v = knotVels.get(kId);
+          p[0] += v[0]; p[1] += v[1]; p[2] += v[2];
+          v[0] *= 0.96; v[1] *= 0.96; v[2] *= 0.96; // light friction — keeps orbits alive
+          // Small random jitter to prevent dead equilibrium
+          v[0] += (Math.random() - 0.5) * 0.1;
+          v[1] += (Math.random() - 0.5) * 0.1;
+          v[2] += (Math.random() - 0.5) * 0.1;
+      }
+  }
+
+  // 2) MICRO PHYSICS: Local volume orbiting
+  const sample = n > 200 ? ids.slice(-200) : ids;
+  const ns = sample.length;
+  for (let i = 0; i < ns; i++) {
+    const pa = pos.get(sample[i]); if (!pa) continue;
+    for (let j = i + 1; j < ns; j++) {
+      const pb = pos.get(sample[j]); if (!pb) continue;
+      const rdx = pa[0]-pb[0], rdy = pa[1]-pb[1], rdz = pa[2]-pb[2];
+      const d2 = Math.max(rdx*rdx + rdy*rdy + rdz*rdz, 0.25);
+      const f  = 300 / d2;
+      const il = f / Math.sqrt(d2);
+      const fx = rdx*il, fy = rdy*il, fz = rdz*il;
+      const va = vel.get(sample[i]), vb = vel.get(sample[j]);
+      if (va) { va[0]+=fx; va[1]+=fy; va[2]+=fz; }
+      if (vb) { vb[0]-=fx; vb[1]-=fy; vb[2]-=fz; }
+    }
+  }
+
+  for (const id of ids) {
+    const p = pos.get(id), v = vel.get(id), d = ndata.get(id);
+    if (!p || !v || !d) continue;
+    
+    let target = knotCentroids.get(d.cluster);
+    if (!target) {
+        // Just let vacuum particles drift organically using friction, never crush them to origin!
+        v[0] *= 0.9; v[1] *= 0.9; v[2] *= 0.9;
+        p[0] += v[0]; p[1] += v[1]; p[2] += v[2];
+        continue;
+    }
+    
+    const dx = target[0] - p[0], dy = target[1] - p[1], dz = target[2] - p[2];
+    v[0] += dx * 0.05; v[1] += dy * 0.05; v[2] += dz * 0.05;
+
+    v[0] *= 0.6; v[1] *= 0.6; v[2] *= 0.6;
+    const spd = Math.sqrt(v[0]*v[0]+v[1]*v[1]+v[2]*v[2]);
+    if (spd > 15) { const k = 15/spd; v[0]*=k; v[1]*=k; v[2]*=k; }
+    p[0] += v[0]; p[1] += v[1]; p[2] += v[2];
+  }
+}
+
+// ── Color system ──────────────────────────────────────────
+function hslToRgb(h, s, l) {
+  s /= 100; l /= 100;
+  const k = n => (n + h/30) % 12;
+  const a = s * Math.min(l, 1-l);
+  const f = n => l - a * Math.max(-1, Math.min(k(n)-3, Math.min(9-k(n), 1)));
+  return [f(0), f(8), f(4)];
+}
+
+function getKnotHue(knotId) {
+  return (knotId * 137.5) % 360;
+}
+
+function xiToRGB(xi, xiMax, cluster) {
+  const t = Math.min(xi / Math.max(xiMax, 1e-9), 1.0);
+  // Vacuum nodes (Quantum Dust): Deep, translucent blue-gray
+  if (t < 0.01 || cluster === 0) return [0.04, 0.07, 0.14]; 
+  
+  const hue = getKnotHue(cluster);
+  // Ignition: Highly coherent nodes glow intensely silver-white then fade to cluster color
+  if (t > 0.8) return [0.95, 0.98, 1.0]; 
+  return hslToRgb(hue, 95, 45 + t * 25);
+}
+
+// ── Celestial Shields, Glows & Centroids ──────────────────
+const envelopeMap = new Map(); // id -> THREE.Group
+const shieldGeo = new THREE.IcosahedronGeometry(1.0, 1);
+
+// Procedural Radial Glow Texture for Astronomical Aesthetic
+const glowCanvas = document.createElement("canvas");
+glowCanvas.width = 128; glowCanvas.height = 128;
+const glowCtx = glowCanvas.getContext("2d");
+const glowGrad = glowCtx.createRadialGradient(64,64,0, 64,64,64);
+glowGrad.addColorStop(0, "rgba(255,255,255,0.6)");
+glowGrad.addColorStop(0.2, "rgba(255,255,255,0.3)");
+glowGrad.addColorStop(0.5, "rgba(255,255,255,0.08)");
+glowGrad.addColorStop(1, "rgba(0,0,0,0)");
+glowCtx.fillStyle = glowGrad;
+glowCtx.fillRect(0,0,128,128);
+const glowTex = new THREE.CanvasTexture(glowCanvas);
+
+const knotCentroids = new Map(); // Maps knot.id -> dynamic [x,y,z]
+const knotVels = new Map();
+
+function assignKnotCentroids(knots) {
+  // Spawn new particles truly in 3D deep space, assigning random coords
+  for (const knot of knots) {
+    const id = knot.id;
+    if (!knotCentroids.has(id)) {
+        // Uniform random 3D distribution
+        let u = Math.random();
+        let v = Math.random();
+        let theta = u * 2.0 * Math.PI;
+        let phi = Math.acos(2.0 * v - 1.0);
+        let r = 200 + Math.random() * 400; // spawn in a massive shell
+        
+        knotCentroids.set(id, [
+           r * Math.sin(phi) * Math.cos(theta),
+           r * Math.sin(phi) * Math.sin(theta),
+           r * Math.cos(phi)
+        ]);
+        knotVels.set(id, [0,0,0]);
+    }
+  }
+}
+
+function ptSize(xi, xiMax) {
+  return 4.0 + Math.min(xi / Math.max(xiMax, 1e-9), 1.0) * 16.0;
+}
+
+// ── Node geometry (Points with glow shader) ───────────────
+let nodeObj = null, nodeCapacity = 0;
+
+function ensureNodeGeometry(count) {
+  if (nodeObj && nodeCapacity >= count) return;
+  const cap = Math.max(count + 50, 100);
+  if (nodeObj) { scene.remove(nodeObj); nodeObj.geometry.dispose(); nodeObj.material.dispose(); }
+  const geo  = new THREE.BufferGeometry();
+  const pArr = new Float32Array(cap * 3);
+  const cArr = new Float32Array(cap * 3);
+  const sArr = new Float32Array(cap);
+  geo.setAttribute("position", new THREE.BufferAttribute(pArr, 3).setUsage(THREE.DynamicDrawUsage));
+  geo.setAttribute("color",    new THREE.BufferAttribute(cArr, 3).setUsage(THREE.DynamicDrawUsage));
+  geo.setAttribute("size",     new THREE.BufferAttribute(sArr, 1).setUsage(THREE.DynamicDrawUsage));
+  const mat = new THREE.ShaderMaterial({
+    vertexColors: false, transparent: true, depthWrite: false,
+    uniforms: { opacity: { value: 1.0 } },
+    vertexShader: `
+      attribute float size; attribute vec3 color; varying vec3 vColor;
+      void main() {
+        vColor = color;
+        vec4 mvp = modelViewMatrix * vec4(position, 1.0);
+        gl_PointSize = size * (320.0 / -mvp.z);
+        gl_Position  = projectionMatrix * mvp;
+      }`,
+    fragmentShader: `
+      varying vec3 vColor; uniform float opacity;
+      void main() {
+        vec2 uv = gl_PointCoord * 2.0 - 1.0;
+        float d = dot(uv, uv);
+        if (d > 1.0) discard;
+        float core = exp(-d * 4.5); // Softer starlight falloff
+        float halo = exp(-d * 1.2) * 0.4; // Delicate astronomical aura
+        vec3 col   = vColor + vColor * core * 2.0; 
+        gl_FragColor = vec4(col, (core + halo) * opacity * 1.0);
+      }`,
+  });
+  nodeObj = new THREE.Points(geo, mat);
+  nodeCapacity = cap;
+  scene.add(nodeObj);
+}
+
+// ── Edge rendering via LineSegments ──────────────────────
+let edgeObj      = null;
+let edgeCapacity = 0;
+
+function ensureEdgeGeometry(count) {
+  const slots = count * 2;
+  if (edgeObj && edgeCapacity >= slots) return;
+  const cap = Math.max(slots + 100, 200);
+  if (edgeObj) { scene.remove(edgeObj); edgeObj.geometry.dispose(); edgeObj.material.dispose(); }
+  const geo = new THREE.BufferGeometry();
+  const epos = new Float32Array(cap * 3);
+  const ecol = new Float32Array(cap * 3);
+  geo.setAttribute("position", new THREE.BufferAttribute(epos, 3).setUsage(THREE.DynamicDrawUsage));
+  geo.setAttribute("color",    new THREE.BufferAttribute(ecol, 3).setUsage(THREE.DynamicDrawUsage));
+  const mat = new THREE.LineBasicMaterial({
+    vertexColors: true,
+    transparent:  true,
+    opacity:      0.35, // Thinner filaments for clean topology
+    depthWrite:   false,
+  });
+  edgeObj      = new THREE.LineSegments(geo, mat);
+  edgeCapacity = cap;
+  scene.add(edgeObj);
+}
+
+// ── Ingest simulation state ───────────────────────────────
+let showEdges   = true;
+let latestEdges = [];
+let latestKnots = [];
+let latestXiMax = 1.0;
+
+function ingestState(state) {
+  const verts = state.vertices || [];
+  latestEdges  = state.edges   || [];
+  latestKnots  = state.knots   || [];
+  latestXiMax  = state.xi_max  || 1.0;
+  // Optimized presence check for vertex cleanup
+  const presentIds = new Set();
+  for(let i=0; i<verts.length; i++) presentIds.add(verts[i].id);
+  
+  for (const id of pos.keys()) {
+    if (!presentIds.has(id)) { pos.delete(id); vel.delete(id); ndata.delete(id); }
+  }
+
+  let md = 1;
+  for (const v of verts) {
+    if (!pos.has(v.id)) {
+      pos.set(v.id, new Float32Array([(Math.random()-.5)*8000, (Math.random()-.5)*8000, (Math.random()-.5)*8000]));
+      vel.set(v.id, new Float32Array(3));
+    }
+    ndata.set(v.id, v);
+    if (v.depth > md) md = v.depth;
+  }
+  maxDepthGlob = md;
+  orderedIds   = Array.from(pos.keys());
+}
+
+// ── Flush to Three.js buffers ─────────────────────────────
+function flushBuffers() {
+  const ids = orderedIds;
+  const n   = ids.length;
+  
+  assignKnotCentroids(latestKnots);
+  ensureNodeGeometry(n);
+
+  const pArr = nodeObj.geometry.attributes.position.array;
+  const cArr = nodeObj.geometry.attributes.color.array;
+  const sArr = nodeObj.geometry.attributes.size.array;
+
+  for (let i = 0; i < n; i++) {
+    const id = ids[i], p = pos.get(id), d = ndata.get(id);
+    if (!p || !d) continue;
+    pArr[i*3] = p[0]; pArr[i*3+1] = p[1]; pArr[i*3+2] = p[2];
+    const [r,g,b] = xiToRGB(d.xi, latestXiMax, d.cluster);
+    cArr[i*3] = r; cArr[i*3+1] = g; cArr[i*3+2] = b;
+    sArr[i]   = ptSize(d.xi, latestXiMax);
+  }
+  nodeObj.geometry.attributes.position.needsUpdate = true;
+  nodeObj.geometry.attributes.color.needsUpdate    = true;
+  nodeObj.geometry.attributes.size.needsUpdate     = true;
+  nodeObj.geometry.setDrawRange(0, n);
+
+  // ── Edges (LineSegments) ─────────────────────────────────
+  if (showEdges && latestEdges.length > 0) {
+    let segCount = 0;
+    for (const edge of latestEdges) {
+      if (edge.length >= 2) segCount += edge.length - 1;
+    }
+    ensureEdgeGeometry(segCount);
+
+    const ep = edgeObj.geometry.attributes.position.array;
+    const ec = edgeObj.geometry.attributes.color.array;
+    let idx  = 0;
+
+    for (const edge of latestEdges) {
+      for (let i = 0; i < edge.length - 1; i++) {
+        const pa = pos.get(edge[i]);
+        const pb = pos.get(edge[i+1]);
+        if (!pa || !pb) continue;
+
+        const xiA = ndata.get(edge[i])?.xi       || 0;
+        const xiB = ndata.get(edge[i+1])?.xi     || 0;
+        const clA = ndata.get(edge[i])?.cluster   ?? -1;
+        const clB = ndata.get(edge[i+1])?.cluster ?? -1;
+        const act    = (xiA + xiB) > 0.01;
+        const sameCl = act && clA === clB && clA >= 0;
+
+        let er, eg, eb;
+        if (sameCl && clA !== 0) {
+          const hue = getKnotHue(clA);
+          // Fainter core connective issue to let glow stand out
+          [er, eg, eb] = hslToRgb(hue, 95, 20);
+        } else if (act) {
+          // Yellow Lightning arches for inter-particle cross cluster actions!
+          er = 1.0; eg = 0.95; eb = 0.3;
+        } else {
+          // Transparent dark ghostlines for dead vacuum
+          er = 0.05; eg = 0.08; eb = 0.15;
+        }
+
+        ep[idx*6]   = pa[0]; ep[idx*6+1] = pa[1]; ep[idx*6+2] = pa[2];
+        ep[idx*6+3] = pb[0]; ep[idx*6+4] = pb[1]; ep[idx*6+5] = pb[2];
+        ec[idx*6]   = er;    ec[idx*6+1] = eg;    ec[idx*6+2] = eb;
+        ec[idx*6+3] = er;    ec[idx*6+4] = eg;    ec[idx*6+5] = eb;
+        idx++;
+        if (idx * 6 >= edgeCapacity * 3 - 6) break;
+      }
+    }
+
+    edgeObj.geometry.attributes.position.needsUpdate = true;
+    edgeObj.geometry.attributes.color.needsUpdate    = true;
+    edgeObj.geometry.setDrawRange(0, idx * 2);
+    edgeObj.visible = true;
+  } else if (edgeObj) {
+    edgeObj.visible = false;
+  }
+}
+
+// ── Charts ────────────────────────────────────────────────
+const omegaHis = [];
+const xiHis    = [];
+const massHis  = [];
+
+function drawChart(id, data, strokeColor, fillColor) {
+  if (paused) return; // Optimization: Don't draw if paused
+  const el = document.getElementById(id);
+  const W  = el.clientWidth || 228;
+  const H  = el.height || 70;
+  el.width = W;
+  const ctx = el.getContext("2d");
+  ctx.clearRect(0, 0, W, H);
+  ctx.fillStyle = "rgba(0,0,0,.65)";
+  ctx.fillRect(0, 0, W, H);
+  if (data.length < 2) return;
+  ctx.strokeStyle = "rgba(255,149,0,.06)";
+  ctx.lineWidth = 1;
+  for (let i = 0; i <= 3; i++) {
+    const y = (i / 3) * H;
+    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke();
+  }
+  const mx = Math.max(...data, 1e-9) * 1.1;
+  ctx.beginPath();
+  data.forEach((v, i) => {
+    const x = (i / (MAX_OMEGA_HIS - 1)) * W;
+    const y = H - (v / mx) * H;
+    i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+  });
+  ctx.lineTo(W, H); ctx.lineTo(0, H); ctx.closePath();
+  ctx.fillStyle = fillColor; ctx.fill();
+  ctx.beginPath();
+  data.forEach((v, i) => {
+    const x = (i / (MAX_OMEGA_HIS - 1)) * W;
+    const y = H - (v / mx) * H;
+    i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+  });
+  ctx.strokeStyle = strokeColor; ctx.lineWidth = 1.5; ctx.stroke();
+  ctx.fillStyle = strokeColor; ctx.font = "10px monospace";
+  ctx.fillText(data[data.length-1].toFixed(5), W - 68, 12);
+}
+
+// ── WebSocket ─────────────────────────────────────────────
+let ws = null, paused = false, pendingState = null;
+
+function connect() {
+  document.getElementById("ov-txt").textContent = "CONNECTING TO SIMULATION ENGINE...";
+  ws = new WebSocket(WS_URL);
+  ws.onopen = () => {
+    document.getElementById("dot").className        = "live";
+    document.getElementById("m-status").textContent = "LIVE";
+    document.getElementById("overlay").classList.add("gone");
+  };
+  ws.onmessage = e => { if (paused) return; try { pendingState = JSON.parse(e.data); } catch {} };
+  ws.onclose = () => {
+    document.getElementById("dot").className        = "";
+    document.getElementById("m-status").textContent = "OFFLINE";
+    document.getElementById("overlay").classList.remove("gone");
+    document.getElementById("ov-txt").textContent   = "RECONNECTING...";
+    setTimeout(connect, RECONNECT_MS);
+  };
+  ws.onerror = () => ws.close();
+}
+
+// ── Controls ──────────────────────────────────────────────
+const playBtn  = document.getElementById("btn-play");
+const edgeBtn  = document.getElementById("btn-edges");
+const forceBtn = document.getElementById("btn-force");
+// sld-speed removed — fixed default speed
+
+playBtn.addEventListener("click", () => {
+  paused = !paused;
+  playBtn.textContent = paused ? "▶ RESUME" : "⏸ PAUSE";
+  playBtn.classList.toggle("on", !paused);
+});
+edgeBtn.addEventListener("click", () => {
+  showEdges = !showEdges;
+  edgeBtn.textContent = showEdges ? "EDGES ON" : "EDGES OFF";
+  edgeBtn.classList.toggle("on", showEdges);
+});
+forceBtn.addEventListener("click", () => {
+  forceEnabled = !forceEnabled;
+  forceBtn.textContent = forceEnabled ? "FORCE ON" : "FORCE OFF";
+  forceBtn.classList.toggle("on", forceEnabled);
+});
+
+// ── Render loop ───────────────────────────────────────────
+let lastStateTime = 0;
+
+function animate(now) {
+  requestAnimationFrame(animate);
+
+  // ── Read sliders once per frame (never inside loops) ────────────────
+  const bloomSld     = document.getElementById('sld-bloom');
+  const edgeOpSld    = document.getElementById('sld-edge-opacity');
+  const knotSizeSld  = document.getElementById('sld-knot-size');
+  const knotSizeMult = knotSizeSld  ? parseFloat(knotSizeSld.value)  / 100.0 : 1.0;
+  const edgeOpacity  = edgeOpSld    ? parseFloat(edgeOpSld.value)    / 100.0 : 0.4;
+  if (bloomSld)  bloomPass.strength = parseFloat(bloomSld.value) / 100.0 * 1.2;
+  if (edgeObj)   edgeObj.material.opacity = edgeOpacity;
+
+  // Rotate the background starfield very softly
+  starField.rotation.y += 0.0001; 
+  starField.rotation.z += 0.00005;
+
+  if (!drag) orbit.theta -= 0.0006;
+
+  // Camera Target Tracking Animation
+  let tgtPos = new THREE.Vector3(0,0,0);
+  if (clickTargetKnotId && envelopeMap.has(clickTargetKnotId)) {
+      tgtPos.copy(envelopeMap.get(clickTargetKnotId).position);
+  }
+  orbitLookAt.lerp(tgtPos, 0.08); // smooth tracking 
+
+  const sx = Math.sin(orbit.phi) * Math.sin(orbit.theta);
+  const sy = Math.cos(orbit.phi);
+  const sz = Math.sin(orbit.phi) * Math.cos(orbit.theta);
+
+  // Smooth zooming interpolation
+  orbit.r = orbit.r + (orbit.targetR - orbit.r) * 0.05;
+
+  cam.position.set(
+    orbitLookAt.x + sx * orbit.r,
+    orbitLookAt.y + sy * orbit.r,
+    orbitLookAt.z + sz * orbit.r
+  );
+  cam.lookAt(orbitLookAt);
+
+  const speed    = 5; // fixed default speed (slider removed)
+  const minDelay = Math.max(16, 220 - speed * 20);
+
+  if (pendingState && now - lastStateTime > minDelay) {
+    const s   = pendingState;
+    pendingState  = null;
+    lastStateTime = now;
+
+    ingestState(s);
+
+    document.getElementById("m-t").textContent     = s.t;
+    document.getElementById("m-phase").textContent = s.phase_label || "—";
+    document.getElementById("m-v").textContent     = s.stats?.total_vertices ?? "—";
+    document.getElementById("m-e").textContent     = s.stats?.total_edges    ?? "—";
+    document.getElementById("m-om").textContent    = (s.xi_max ?? 0).toFixed(4); // max_coherence mapped here
+    document.getElementById("m-xi").textContent    = s.stats?.xi_clusters    ?? "—"; // Active Knots
+    document.getElementById("m-cl").textContent    = s.stats?.total_mass     ?? "—"; // Total Mass
+
+    omegaHis.push(s.xi_max ?? 0);
+    xiHis.push(s.stats?.xi_clusters ?? 0);
+    massHis.push(s.stats?.total_mass ?? 0);
+    if (omegaHis.length > MAX_OMEGA_HIS) omegaHis.shift();
+    if (xiHis.length    > MAX_XI_HIS)    xiHis.shift();
+    if (massHis.length  > MAX_XI_HIS)    massHis.shift();
+
+    drawChart("ch-omega", omegaHis, "#FF9500", "rgba(255,149,0,.08)");
+    drawChart("ch-xi",    xiHis,    "#00d4ff", "rgba(0,212,255,.07)");
+    drawChart("ch-mass",  massHis,  "#FF00AA", "rgba(255,0,170,.07)");
+
+    // Update Geometric Energy Shields
+    const currentKnotIds = new Set(latestKnots.map(k => k.id));
+    for (const [id, mesh] of envelopeMap.entries()) {
+      if (!currentKnotIds.has(id)) { scene.remove(mesh); envelopeMap.delete(id); }
+    }
+    
+    for (const knot of latestKnots) {
+      const target = knotCentroids.get(knot.id);
+      if (!target) continue;
+
+      let env = envelopeMap.get(knot.id);
+      if (!env) {
+         const hue = getKnotHue(knot.id);
+         const [rr, gg, bb] = hslToRgb(hue, 100, 50);
+         const rgbStr = `rgb(${Math.floor(rr*255)}, ${Math.floor(gg*255)}, ${Math.floor(bb*255)})`;
+         
+         const obj = new THREE.Group();
+         const mat = new THREE.MeshBasicMaterial({ color: new THREE.Color(rgbStr), wireframe: true, transparent: true, opacity: 0.2, blending: THREE.AdditiveBlending, depthWrite: false });
+         const mesh = new THREE.Mesh(shieldGeo, mat);
+         
+         // Attach stunning procedural glow sprite
+         const spriteMat = new THREE.SpriteMaterial({ map: glowTex, color: new THREE.Color(rgbStr), transparent: true, blending: THREE.AdditiveBlending, opacity: 0.12, depthWrite: false });
+         const sprite = new THREE.Sprite(spriteMat);
+         sprite.scale.set(3.0, 3.0, 3.0); // Reduced glow halo size
+         
+         obj.add(mesh);
+         obj.add(sprite); // Add to the knot envelope group
+         
+         scene.add(obj);
+         envelopeMap.set(knot.id, obj);
+         env = obj;
+      }
+      
+      const tScale = Math.min(Math.max(Math.pow(knot.mass || 1, 0.5) * 5.0, 10.0), 45.0) * knotSizeMult;
+      env.position.lerp(new THREE.Vector3(target[0], target[1], target[2]), 0.1);
+      env.scale.lerp(new THREE.Vector3(tScale, tScale, tScale), 0.1);
+      
+      const meshChild = env.children[0];
+      const spriteChild = env.children[1];
+      meshChild.rotation.x += 0.006;
+      meshChild.rotation.y += 0.009;
+      
+      // Subtle breathing — keep scale tight so overlapping knots don't blow out
+      const breath = 2.0 + Math.sin(Date.now() * 0.002 + knot.id) * 0.3;
+      spriteChild.scale.set(breath, breath, breath);
+      
+      // Update interactivity stats on the raycastable mesh
+      meshChild.userData = { knotId: knot.id, mass: knot.mass, age: knot.age };
+
+      if (knot.mass > 200) ptLight.position.lerp(new THREE.Vector3(target[0], target[1] + 80, target[2] + 40), 0.05);
+    }
+    
+    // Rotate the background starfield very softly
+    starField.rotation.y += 0.0004;
+    starField.rotation.x += 0.0002;
+  }
+
+  applyForces(latestEdges, maxDepthGlob);
+  flushBuffers();
+  
+  // ── Raycasting Logic ──────────────────────────────────────
+  raycaster.setFromCamera(mouse, cam);
+  const intersectables = Array.from(envelopeMap.values()).map(g => g.children[0]);
+  const intersects = raycaster.intersectObjects(intersectables, false);
+  
+  hoveredKnotId = null;
+  if (intersects.length > 0) {
+      const hitMesh = intersects[0].object;
+      hoveredKnotId = hitMesh.userData.knotId;
+      tooltip.style.display = "block";
+      tooltip.innerHTML = `<span style="color:#FF9500">KNOT ID:</span> ${hitMesh.userData.knotId}<br><span style="color:#00d4ff">MASS:</span> ${hitMesh.userData.mass.toFixed(1)}<br>AGE: ${hitMesh.userData.age}`;
+      hitMesh.material.opacity = 0.5; // High intensity hover glow
+  } else {
+      tooltip.style.display = "none";
+  }
+
+  // Reset non-hovered opacity back to normal
+  for (const [id, env] of envelopeMap.entries()) {
+      if (id !== hoveredKnotId) env.children[0].material.opacity = 0.15;
+  }
+
+  // Tick quantum sparks
+  tickSparks();
+
+  // Fire sparks on newly detected cross-cluster edges
+  sparkCooldown--;
+  if (sparkCooldown <= 0 && latestEdges.length > 0) {
+    sparkCooldown = 4; // Fire every 4 frames for performance
+    for (const edge of latestEdges) {
+      const clusters = new Set();
+      for (const vid of edge) { const d = ndata.get(vid); if (d?.cluster) clusters.add(d.cluster); }
+      if (clusters.size > 1) {
+        const cArr = Array.from(clusters);
+        const cA = knotCentroids.get(cArr[0]);
+        const cB = knotCentroids.get(cArr[1]);
+        if (cA && cB) fireSparks(cA[0],cA[1],cA[2], cB[0],cB[1],cB[2], 3);
+        break; // One burst per frame is enough
+      }
+    }
+  }
+
+  // Update nebula with engine mass data
+  nebulaUniforms.time.value = Date.now() * 0.001;
+  nebulaUniforms.massNorm.value = Math.min(latestXiMax / 12.0, 1.0);
+
+  // Render nebula first (behind everything)
+  renderer.autoClearColor = false;
+  renderer.render(nebulaScene, nebulaCamera);
+  renderer.autoClearColor = true;
+  
+  // GPU Bloom composer render (uses RTX 2050 hardware pipeline)
+  composer.render();
+}
+
+// ── Boot ──────────────────────────────────────────────────
+connect();
+requestAnimationFrame(animate);
+</script>
+</body>
+</html>
